@@ -1,0 +1,11 @@
+.idea/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+data/raw/
+data/processed/emails_cleaned.csv
+data/processed/emails_deduplicated.csv
+data/processed/emails_validated.csv
+data/processed/audit/
