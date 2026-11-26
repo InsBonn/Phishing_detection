@@ -1,0 +1,28 @@
+From: "Payment Service" <billing@secure-payments.example>
+To: client@company.example
+Subject: Invoice payment failed - confirm your card details
+Date: Tue, 24 Nov 2026 04:05:00 +0000
+Message-ID: <phishing-002@secure-payments.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="boundary-phishnet-002"
+
+--boundary-phishnet-002
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+URGENT! Your payment transaction was declined.
+Confirm your card details and password immediately at
+http://secure-payments.example/confirm or your account will be blocked.
+
+--boundary-phishnet-002
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><body>
+<p>URGENT! Your payment transaction was declined.</p>
+<p>Confirm your card details and password immediately at
+<a href="http://secure-payments.example/confirm">secure-payments.example</a>
+or your account will be blocked.</p>
+</body></html>
+
+--boundary-phishnet-002--

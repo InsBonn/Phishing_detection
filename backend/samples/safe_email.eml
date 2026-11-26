@@ -1,0 +1,17 @@
+From: Maria Smith <maria.smith@example.org>
+To: Ivan Petrov <ivan.petrov@example.org>
+Subject: Project meeting on Friday
+Date: Tue, 24 Nov 2026 10:15:00 +0300
+Message-ID: <safe-001@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Hi Ivan,
+
+This is a reminder about our project meeting on Friday at 15:00
+in room 3.12. The agenda is the backend status, model metrics,
+and the plan for next week.
+
+Thanks,
+Maria
