@@ -1,0 +1,9 @@
+# Окружение для backend/ML части PhishNet.
+# Создание: conda env create -f backend/environment.yml
+# После создания зависимости ставятся из backend/requirements-dev.txt.
+name: phishnet
+channels:
+  - defaults
+dependencies:
+  - python=3.10
+  - pip

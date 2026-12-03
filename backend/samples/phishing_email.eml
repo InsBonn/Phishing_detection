@@ -1,0 +1,19 @@
+From: "Security Team" <security@account-verify.example>
+To: user@company.example
+Subject: URGENT: Your account has been suspended
+Date: Tue, 24 Nov 2026 03:42:11 +0000
+Message-ID: <phishing-001@account-verify.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html>
+  <body>
+    <p>Dear customer,</p>
+    <p>We detected unauthorized activity. Your account has been suspended.</p>
+    <p>You must verify your password and credentials immediately:</p>
+    <p><a href="http://account-verify.example/login?token=12345">Verify account now</a></p>
+    <p>If you do not confirm within 24 hours, access will be blocked.</p>
+    <script>document.oncontextmenu = function () { return false; };</script>
+  </body>
+</html>
