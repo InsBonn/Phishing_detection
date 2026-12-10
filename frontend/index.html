@@ -1,0 +1,56 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PhishNet</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="logo">PhishNet</div>
+      <div class="status" id="apiStatus">Проверка API...</div>
+    </header>
+
+    <section class="content">
+      <h1>Проверка письма</h1>
+      <p class="subtitle">Проверьте электронное письмо на наличие признаков фишинга.</p>
+
+      <div class="tabs">
+        <button class="tab active" id="textTab">Текст письма</button>
+        <button class="tab" id="fileTab">Загрузить файл</button>
+      </div>
+
+      <section id="textPanel">
+        <textarea id="emailText" placeholder="Вставьте сюда текст электронного письма..."></textarea>
+      </section>
+
+      <section id="filePanel" hidden>
+        <label class="file-area" for="emailFile">
+          <span>Выберите файл письма</span>
+          <small>Поддерживаются .eml, .txt, .html</small>
+          <input type="file" id="emailFile" accept=".eml,.txt,.html,.htm">
+          <span id="fileName">Файл не выбран</span>
+        </label>
+      </section>
+
+      <button class="check-button" id="checkButton">Проверить письмо</button>
+      <p id="message"></p>
+
+      <section id="result" hidden>
+        <h2>Результат проверки</h2>
+        <div id="verdict"></div>
+        <div id="details"></div>
+        <h3>Объяснение результата</h3>
+        <ul id="explanations"></ul>
+        <h3>Предупреждения</h3>
+        <ul id="warnings"></ul>
+      </section>
+    </section>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
+```
