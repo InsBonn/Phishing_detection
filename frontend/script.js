@@ -69,25 +69,6 @@ emailFile.addEventListener("change", async () => {
   }
 });
 
-async function checkApi() {
-  const status = document.getElementById("apiStatus");
-
-  try {
-    const response = await fetch(`${API_URL}/status`);
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error("API недоступен");
-    }
-
-    status.textContent = data.ready
-      ? "API: модель готова"
-      : "API: модель не готова";
-  } catch {
-    status.textContent = "API: нет соединения";
-  }
-}
-
 function showResult(data) {
   result.hidden = false;
 
@@ -179,5 +160,4 @@ checkButton.addEventListener("click", async () => {
   }
 });
 
-checkApi();
 ```
