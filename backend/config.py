@@ -45,6 +45,34 @@ def _env_log_level(name: str, default: str) -> str:
     return raw
 
 
+def _env_float(name: str, default: float) -> float:
+    """Возвращает число с плавающей точкой из окружения."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"Переменная окружения {name} должна быть числом, получено: {raw!r}."
+        ) from exc
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    """Возвращает логическое значение из окружения."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(
+        f"Переменная окружения {name} должна быть true/false, получено: {raw!r}."
+    )
+
+
 @dataclass(frozen=True)
 class Settings:
     """Неизменяемые настройки приложения."""
@@ -54,6 +82,14 @@ class Settings:
     max_batch_size: int = 500
     top_k: int = 5
     log_level: str = "INFO"
+    max_pdf_bytes: int = 10 * 1024 * 1024
+    max_pdf_files: int = 10
+    max_pdf_pages: int = 20
+    pdf_ocr_dpi: int = 200
+    ocr_language: str = "eng+rus"
+    ocr_timeout: float = 60.0
+    force_pdf_ocr: bool = False
+    tesseract_cmd: str | None = None
 
     def __post_init__(self) -> None:
         if self.max_email_chars <= 0:
@@ -68,6 +104,18 @@ class Settings:
                 f"Недопустимый уровень логирования {self.log_level!r}; "
                 f"допустимые значения: {allowed}."
             )
+        if self.max_pdf_bytes <= 0:
+            raise ValueError("Лимит max_pdf_bytes должен быть положительным.")
+        if self.max_pdf_files <= 0:
+            raise ValueError("Лимит max_pdf_files должен быть положительным.")
+        if self.max_pdf_pages <= 0:
+            raise ValueError("Лимит max_pdf_pages должен быть положительным.")
+        if not 72 <= self.pdf_ocr_dpi <= 600:
+            raise ValueError("Значение pdf_ocr_dpi должно лежать в диапазоне 72..600.")
+        if not self.ocr_language.strip():
+            raise ValueError("Значение ocr_language не должно быть пустым.")
+        if self.ocr_timeout <= 0:
+            raise ValueError("Значение ocr_timeout должно быть положительным.")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -78,4 +126,12 @@ class Settings:
             max_batch_size=_env_int("PHISHNET_MAX_BATCH_SIZE", 500),
             top_k=_env_int("PHISHNET_TOP_K", 5),
             log_level=_env_log_level("PHISHNET_LOG_LEVEL", "INFO"),
+            max_pdf_bytes=_env_int("PHISHNET_MAX_PDF_BYTES", 10 * 1024 * 1024),
+            max_pdf_files=_env_int("PHISHNET_MAX_PDF_FILES", 10),
+            max_pdf_pages=_env_int("PHISHNET_MAX_PDF_PAGES", 20),
+            pdf_ocr_dpi=_env_int("PHISHNET_PDF_DPI", 200),
+            ocr_language=os.environ.get("PHISHNET_OCR_LANG", "eng+rus"),
+            ocr_timeout=_env_float("PHISHNET_OCR_TIMEOUT", 60.0),
+            force_pdf_ocr=_env_bool("PHISHNET_PDF_FORCE_OCR", False),
+            tesseract_cmd=os.environ.get("PHISHNET_TESSERACT_CMD") or None,
         )
