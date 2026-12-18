@@ -1,5 +1,87 @@
 # CHANGELOG: PhishNet
 
+## `1e42198` · 2026-12-18 07:29:55 (+07:00) · Merge pull request #4 from InsBonn/security-and-front
+
+**Автор:** InsBonn `<2007kko@mail.ru>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 3 файла, +418
+
+Слияние ветки `security-and-front` в `main` через GitHub (второй родитель `b0220d2`, первый `a40a96d`). Собственных изменений коммит не вносит: он переносит в `main` веб-интерфейс из трёх файлов, `frontend/index.html`, `frontend/style.css` и `frontend/script.js`.
+
+**Файлы:** `frontend/index.html` (+55), `frontend/script.js` (+163), `frontend/style.css` (+200).
+
+---
+
+## `a40a96d` · 2026-12-18 07:28:58 (+07:00) · Merge pull request #3 from InsBonn/data-science
+
+**Автор:** InsBonn `<2007kko@mail.ru>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 13 файлов, +86 173 / -640
+
+Слияние ветки `data-science` в `main` через GitHub (второй родитель `cd13bbf`, первый `b07427d`). Собственных изменений коммит не вносит: он переносит в `main` новый объединённый датасет, скрипты его подготовки и обновлённый README. README.md заменён описанием части по подготовке датасета, поэтому прежнее общее описание проекта в `main` перезаписано.
+
+**Файлы:** `README.md` (+156 / -640), `data/processed/emails_features_merged.csv` (47 337 строк), `data/processed/emails_features_merged.pdf` (14 МБ), `data/processed/extra_emails_features.csv` (30 652 строки), `data/processed/feature_analysis_merged.csv` (36 строк), `data/processed/plots/exclamation_analysis_merged.png`, `src/check.py` (26), `src/clean_new_dataset.py` (45), `src/extract_features2.py` (157), `src/merge_features.py` (29), `src/merge_new_dataset.py` (22), `src/new_analyze_dataset.py` (46), `src/visual_merged_features.py` (68).
+
+---
+
+## `cd13bbf` · 2026-12-17 01:02:53 (+07:00) · new dataset
+
+**Автор:** Kaurova Daria `<etodeya@gmail.com>` · **Объём:** 13 файлов, +86 173 / -640
+
+Добавлен дополнительный набор писем (30 651 строка) и объединён с исходным (17 512 строк): после удаления полностью совпадающих строк признаков в `emails_features_merged.csv` осталось 47 336 записей (27 320 безопасных и 20 016 фишинговых), 35 признаков и метка `Email Type`. Итоговый датасет также экспортирован в PDF: все 47 336 записей и 36 столбцов.
+
+Добавлены скрипты: `merge_new_dataset.py` (склейка train/test parquet), `clean_new_dataset.py` (очистка и стандартизация меток), `extract_features2.py` (извлечение 35 признаков для дополнительного набора), `merge_features.py` (объединение признаков), `new_analyze_dataset.py` и `visual_merged_features.py` (анализ и график), `check.py` (проверка качества). README.md заменён описанием этой части работы.
+
+**Файлы:** `README.md` (+156 / -640), `data/processed/emails_features_merged.csv`, `data/processed/emails_features_merged.pdf`, `data/processed/extra_emails_features.csv`, `data/processed/feature_analysis_merged.csv`, `data/processed/plots/exclamation_analysis_merged.png`, `src/check.py`, `src/clean_new_dataset.py`, `src/extract_features2.py`, `src/merge_features.py`, `src/merge_new_dataset.py`, `src/new_analyze_dataset.py`, `src/visual_merged_features.py`.
+
+---
+
+## `b0220d2` · 2026-12-11 04:05:24 (+07:00) · Update script.js
+
+**Автор:** Tsugan `<tsugannelox@gmail.com>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 1 файл, -20
+
+Из `frontend/script.js` удалена проверка доступности API: функция `checkApi()` запрашивала `/status` и выводила готовность модели, а также её вызов. Вместе с удалённым ранее элементом `apiStatus` это убирает индикатор состояния API из интерфейса.
+
+**Файлы:** `frontend/script.js` (-20).
+
+---
+
+## `2fba2be` · 2026-12-11 04:02:59 (+07:00) · Update index.html
+
+**Автор:** Tsugan `<tsugannelox@gmail.com>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 1 файл, -1
+
+Из `frontend/index.html` удалён элемент `apiStatus` со строкой «Проверка API...»: индикатор состояния API больше не выводится в шапке страницы.
+
+**Файлы:** `frontend/index.html` (-1).
+
+---
+
+## `11ac041` · 2026-12-11 03:58:35 (+07:00) · Create script.js
+
+**Автор:** Tsugan `<tsugannelox@gmail.com>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 1 файл, +183
+
+Создан `frontend/script.js`: логика веб-интерфейса. Переключение вкладок «Текст письма» и «Загрузить файл», чтение `.eml`/`.txt`/`.html`, проверка расширения и размера (до 2 МБ), отправка текста в `POST /check` и вывод вердикта, оценки риска, объяснений и предупреждений. В этой версии также была проверка доступности API через `/status`.
+
+**Файлы:** `frontend/script.js` (+183).
+
+---
+
+## `f675cfb` · 2026-12-11 03:57:19 (+07:00) · Create style.css
+
+**Автор:** Tsugan `<tsugannelox@gmail.com>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 1 файл, +200
+
+Создан `frontend/style.css`: оформление страницы PhishNet в тёмной теме, карточки, вкладки, поле ввода, зона загрузки файла, кнопка проверки и блоки результата.
+
+**Файлы:** `frontend/style.css` (+200).
+
+---
+
+## `881d691` · 2026-12-11 03:56:00 (+07:00) · Create index.html
+
+**Автор:** Tsugan `<tsugannelox@gmail.com>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 1 файл, +56
+
+Создан `frontend/index.html`: страница PhishNet с вкладками «Текст письма» и «Загрузить файл», полем для текста, загрузкой `.eml`/`.txt`/`.html`, кнопкой проверки и секциями результата, объяснений и предупреждений. В шапке изначально был элемент состояния API `apiStatus`.
+
+**Файлы:** `frontend/index.html` (+56).
+
+---
+
 ## `c222318` · 2026-12-04 07:37:47 (+07:00) · Добавлен Журнал Изменений и обновлен основной README
 
 **Автор:** InsBonn `<2007kko@mail.ru>` · **Объём:** 2 файла, +220 / -9
