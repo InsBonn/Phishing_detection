@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
@@ -18,6 +18,7 @@ from backend.schemas import (
     CheckRequest,
     CheckResponse,
     HealthResponse,
+    PdfBatchResponse,
     StatusResponse,
 )
 from backend.service import DetectorService
@@ -77,6 +78,39 @@ def _get_service(request: Request) -> DetectorService:
     return service
 
 
+def _mark_binary_uploads(schema: dict[str, Any]) -> None:
+    """Возвращает файловым полям ``format: binary`` вместо ``contentMediaType``.
+
+    FastAPI 0.129+ описывает ``UploadFile`` через ``contentMediaType``, но
+    Swagger UI 5.x не распознаёт по нему загрузку файла: рисует массив строк с
+    кнопкой «Add string item» и подставляет двоичный пример. Замена на
+    ``format: binary`` возвращает обычный выбор файлов.
+    """
+    definitions = schema.get("components", {}).get("schemas", {})
+    if not isinstance(definitions, dict):
+        return
+    binary_types = {"application/octet-stream", "application/pdf"}
+
+    def mark(target: dict[str, Any]) -> None:
+        if target.get("contentMediaType") in binary_types:
+            target.pop("contentMediaType", None)
+            target["format"] = "binary"
+
+    for definition in definitions.values():
+        if not isinstance(definition, dict):
+            continue
+        properties = definition.get("properties", {})
+        if not isinstance(properties, dict):
+            continue
+        for prop in properties.values():
+            if not isinstance(prop, dict):
+                continue
+            mark(prop)
+            items = prop.get("items")
+            if isinstance(items, dict):
+                mark(items)
+
+
 def create_app(
     settings: Settings | None = None,
     service: DetectorService | None = None,
@@ -106,6 +140,16 @@ def create_app(
     )
     if service is not None:
         app.state.service = service
+
+    original_openapi = app.openapi
+
+    def openapi_with_binary_uploads() -> dict[str, Any]:
+        """Отдаёт схему OpenAPI с корректной разметкой загрузки файлов."""
+        schema = original_openapi()
+        _mark_binary_uploads(schema)
+        return schema
+
+    app.openapi = openapi_with_binary_uploads  # type: ignore[method-assign]
 
     @app.middleware("http")
     async def count_requests(
@@ -221,6 +265,62 @@ def create_app(
     ) -> BatchResponse:
         """Проверяет пакет писем."""
         return service.check_many(payload.items)
+
+    @app.post(
+        "/check/pdf",
+        response_model=PdfBatchResponse,
+        tags=["predictions"],
+        summary="Проверить один или несколько PDF-файлов",
+        description=(
+            "Принимает PDF как multipart/form-data (поле files, можно несколько "
+            "файлов). Текст берётся из текстового слоя, а сканированные страницы "
+            "распознаются OCR, после чего классифицируются моделью."
+        ),
+        responses={
+            413: {"description": "PDF или распознанный текст превышает лимит."},
+            422: {"description": "Файл не является PDF или превышен лимит страниц."},
+            503: {"description": "Модель, поддержка PDF или OCR недоступны."},
+        },
+    )
+    def check_pdf(
+        files: list[UploadFile] = File(
+            ...,
+            description="PDF-файлы для проверки; допускается несколько.",
+        ),
+        include_explanation: bool = Form(
+            True,
+            description="Возвращать вклад признаков в прогноз.",
+        ),
+        top_k: int | None = Form(
+            None,
+            ge=1,
+            le=20,
+            description="Сколько объяснений вернуть; по умолчанию из настроек.",
+        ),
+        force_ocr: bool = Form(
+            False,
+            description="Распознавать OCR все страницы, даже если есть текстовый слой.",
+        ),
+        service: DetectorService = Depends(_get_service),
+    ) -> PdfBatchResponse:
+        """Проверяет загруженные PDF-файлы через OCR и модель."""
+        if len(files) > service.settings.max_pdf_files:
+            raise errors.TooManyPdfFiles(
+                f"Передано {len(files)} PDF-файлов, "
+                f"допустимо не больше {service.settings.max_pdf_files}."
+            )
+        limit = service.settings.max_pdf_bytes
+        documents: list[tuple[str, bytes]] = []
+        for upload in files:
+            data = upload.file.read(limit + 1)
+            filename = (upload.filename or "document.pdf")[:200]
+            documents.append((filename, data))
+        return service.check_pdfs(
+            documents,
+            include_explanation=include_explanation,
+            top_k=top_k,
+            force_ocr=force_ocr,
+        )
 
     return app
 

@@ -54,3 +54,45 @@ class FeatureExtractionUnavailable(DomainError):
 
     status_code = 503
     code = "feature_extraction_unavailable"
+
+
+class InvalidPdf(DomainError):
+    """Файл не является PDF, повреждён, защищён паролем или превышает лимиты."""
+
+    status_code = 422
+    code = "invalid_pdf"
+
+
+class PdfTooLarge(DomainError):
+    """PDF или распознанный из него текст превышает лимит."""
+
+    status_code = 413
+    code = "pdf_too_large"
+
+
+class TooManyPdfFiles(DomainError):
+    """В запросе больше PDF-файлов, чем разрешено."""
+
+    status_code = 422
+    code = "too_many_files"
+
+
+class PdfUnavailable(DomainError):
+    """Поддержка PDF не установлена на сервере."""
+
+    status_code = 503
+    code = "pdf_unavailable"
+
+
+class OcrUnavailable(DomainError):
+    """OCR-движок недоступен на сервере."""
+
+    status_code = 503
+    code = "ocr_unavailable"
+
+
+class OcrFailed(DomainError):
+    """OCR не смог обработать страницу документа."""
+
+    status_code = 422
+    code = "ocr_failed"

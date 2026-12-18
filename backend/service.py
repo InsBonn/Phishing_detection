@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from backend import errors
+from backend import errors, pdf_parser
 from backend.config import Settings
 from backend.email_parser import EmailTooLarge as ParserEmailTooLarge
 from backend.email_parser import parse_email_text
@@ -26,6 +26,8 @@ from backend.schemas import (
     CheckResponse,
     FeatureContributionOut,
     HealthResponse,
+    PdfBatchResponse,
+    PdfDocumentResult,
     RequestCounters,
     ServiceLimits,
     StatusResponse,
@@ -41,6 +43,8 @@ class _Counters:
     requests_total: int = 0
     checks_total: int = 0
     batch_requests_total: int = 0
+    pdf_requests_total: int = 0
+    pdf_documents_total: int = 0
     items_scored_total: int = 0
     errors_total: int = 0
 
@@ -118,6 +122,8 @@ class DetectorService:
                 requests_total=self._counters.requests_total,
                 checks_total=self._counters.checks_total,
                 batch_requests_total=self._counters.batch_requests_total,
+                pdf_requests_total=self._counters.pdf_requests_total,
+                pdf_documents_total=self._counters.pdf_documents_total,
                 items_scored_total=self._counters.items_scored_total,
                 errors_total=self._counters.errors_total,
             )
@@ -150,6 +156,9 @@ class DetectorService:
                 max_email_chars=self._settings.max_email_chars,
                 max_batch_size=self._settings.max_batch_size,
                 default_top_k=self._settings.top_k,
+                max_pdf_bytes=self._settings.max_pdf_bytes,
+                max_pdf_files=self._settings.max_pdf_files,
+                max_pdf_pages=self._settings.max_pdf_pages,
             ),
             counters=counters,
             load_error=self._load_error,
@@ -162,7 +171,17 @@ class DetectorService:
         try:
             bundle = self._require_bundle()
             features, warnings = self._resolve_features(request)
-            prediction = self._predict(bundle, features, request)
+            top_k = (
+                request.top_k
+                if "top_k" in request.model_fields_set
+                else self._settings.top_k
+            )
+            prediction = self._predict(
+                bundle,
+                features,
+                include_explanation=request.include_explanation,
+                top_k=top_k,
+            )
             return self._to_response(bundle, prediction, warnings)
         except errors.DomainError:
             self._increment_errors()
@@ -186,7 +205,17 @@ class DetectorService:
             for index, item in enumerate(items):
                 try:
                     features, warnings = self._resolve_features(item)
-                    prediction = self._predict(bundle, features, item)
+                    top_k = (
+                        item.top_k
+                        if "top_k" in item.model_fields_set
+                        else self._settings.top_k
+                    )
+                    prediction = self._predict(
+                        bundle,
+                        features,
+                        include_explanation=item.include_explanation,
+                        top_k=top_k,
+                    )
                     results.append(self._to_response(bundle, prediction, warnings))
                 except errors.DomainError as exc:
                     raise self._indexed_error(exc, index) from exc
@@ -204,6 +233,139 @@ class DetectorService:
         except errors.DomainError:
             self._increment_errors()
             raise
+
+    def check_pdfs(
+        self,
+        documents: Sequence[tuple[str, bytes]],
+        *,
+        include_explanation: bool = True,
+        top_k: int | None = None,
+        force_ocr: bool = False,
+    ) -> PdfBatchResponse:
+        """Распознаёт текст PDF (текстовый слой или OCR) и классифицирует его."""
+        started = time.perf_counter()
+        with self._lock:
+            self._counters.pdf_requests_total += 1
+        try:
+            if not documents:
+                raise errors.InvalidRequest("Нужно передать хотя бы один PDF-файл.")
+            if len(documents) > self._settings.max_pdf_files:
+                raise errors.TooManyPdfFiles(
+                    f"Передано {len(documents)} PDF-файлов, "
+                    f"допустимо не больше {self._settings.max_pdf_files}."
+                )
+            resolved_top_k = self._resolve_top_k(top_k)
+            bundle = self._require_bundle()
+            results: list[PdfDocumentResult] = []
+            for filename, data in documents:
+                results.append(
+                    self._score_pdf(
+                        bundle,
+                        filename,
+                        data,
+                        include_explanation=include_explanation,
+                        top_k=resolved_top_k,
+                        force_ocr=force_ocr,
+                    )
+                )
+                with self._lock:
+                    self._counters.items_scored_total += 1
+                    self._counters.pdf_documents_total += 1
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            phishing_count = sum(1 for item in results if item.result.is_phishing)
+            return PdfBatchResponse(
+                results=results,
+                total=len(results),
+                phishing_count=phishing_count,
+                safe_count=len(results) - phishing_count,
+                elapsed_ms=elapsed_ms,
+            )
+        except errors.DomainError:
+            self._increment_errors()
+            raise
+
+    def _score_pdf(
+        self,
+        bundle: ModelBundle,
+        filename: str,
+        data: bytes,
+        *,
+        include_explanation: bool,
+        top_k: int,
+        force_ocr: bool,
+    ) -> PdfDocumentResult:
+        """Распознаёт один PDF и возвращает результат классификации текста."""
+        if len(data) > self._settings.max_pdf_bytes:
+            raise errors.PdfTooLarge(
+                f"Файл {filename} размером {len(data)} байт превышает лимит "
+                f"{self._settings.max_pdf_bytes}."
+            )
+        try:
+            extracted = pdf_parser.extract_text(
+                data,
+                max_pages=self._settings.max_pdf_pages,
+                max_chars=self._settings.max_email_chars,
+                dpi=self._settings.pdf_ocr_dpi,
+                force_ocr=force_ocr or self._settings.force_pdf_ocr,
+                language=self._settings.ocr_language,
+                timeout=self._settings.ocr_timeout,
+                tesseract_cmd=self._settings.tesseract_cmd,
+            )
+        except pdf_parser.OcrUnavailable as exc:
+            raise errors.OcrUnavailable(f"OCR недоступен: {exc}") from exc
+        except pdf_parser.PdfSupportUnavailable as exc:
+            raise errors.PdfUnavailable(f"Поддержка PDF недоступна: {exc}") from exc
+        except pdf_parser.PdfTextLimit as exc:
+            raise errors.PdfTooLarge(f"Файл {filename}: {exc}") from exc
+        except pdf_parser.PdfPagesLimit as exc:
+            raise errors.InvalidPdf(f"Файл {filename}: {exc}") from exc
+        except pdf_parser.OcrFailed as exc:
+            raise errors.OcrFailed(f"Файл {filename}: {exc}") from exc
+        except pdf_parser.InvalidPdf as exc:
+            raise errors.InvalidPdf(f"Файл {filename}: {exc}") from exc
+        except pdf_parser.PdfError as exc:
+            raise errors.InvalidPdf(f"Файл {filename}: {exc}") from exc
+
+        warnings: list[str] = []
+        if extracted.ocr_pages:
+            warnings.append(
+                f"Текст распознан OCR на {extracted.ocr_pages} из "
+                f"{extracted.pages} страниц."
+            )
+        if not extracted.text.strip():
+            warnings.append("После распознавания PDF текст оказался пустым.")
+        try:
+            features = features_from_text(extracted.text)
+        except CoreFeatureExtractionUnavailable as exc:
+            raise errors.FeatureExtractionUnavailable(
+                f"Извлечение признаков недоступно: {exc}"
+            ) from exc
+        except FeatureError as exc:
+            raise errors.FeatureExtractionError(
+                f"Не удалось извлечь признаки: {exc}"
+            ) from exc
+
+        prediction = self._predict(
+            bundle,
+            features,
+            include_explanation=include_explanation,
+            top_k=top_k,
+        )
+        return PdfDocumentResult(
+            filename=filename,
+            pages=extracted.pages,
+            text_pages=extracted.text_pages,
+            ocr_pages=extracted.ocr_pages,
+            text_chars=len(extracted.text),
+            result=self._to_response(bundle, prediction, warnings),
+        )
+
+    def _resolve_top_k(self, top_k: int | None) -> int:
+        """Берёт top_k из запроса или значение по умолчанию из настроек."""
+        resolved = self._settings.top_k if top_k is None else top_k
+        if not 1 <= resolved <= 20:
+            raise errors.InvalidRequest("top_k должен лежать в диапазоне 1..20.")
+        return resolved
 
     def _require_bundle(self) -> ModelBundle:
         """Возвращает модель или поднимает ошибку недоступности."""
@@ -256,18 +418,15 @@ class DetectorService:
         self,
         bundle: ModelBundle,
         features: Mapping[str, float],
-        request: CheckRequest,
+        *,
+        include_explanation: bool,
+        top_k: int,
     ) -> Prediction:
         """Вызывает модель с заданными параметрами объяснения."""
         try:
-            top_k = (
-                request.top_k
-                if "top_k" in request.model_fields_set
-                else self._settings.top_k
-            )
             return bundle.check(
                 features,
-                explain=request.include_explanation,
+                explain=include_explanation,
                 top_k=top_k,
             )
         except FeatureContractError as exc:

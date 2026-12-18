@@ -107,6 +107,29 @@ class BatchResponse(BaseModel):
     elapsed_ms: float = Field(description="Время обработки пакета в миллисекундах.")
 
 
+class PdfDocumentResult(BaseModel):
+    """Результат проверки одного PDF-документа."""
+
+    filename: str = Field(description="Имя загруженного файла.")
+    pages: int = Field(description="Количество страниц в PDF.")
+    text_pages: int = Field(description="Страницы, текст которых взят из текстового слоя.")
+    ocr_pages: int = Field(description="Страницы, распознанные через OCR.")
+    text_chars: int = Field(description="Длина распознанного текста в символах.")
+    result: CheckResponse = Field(description="Результат классификации распознанного текста.")
+
+
+class PdfBatchResponse(BaseModel):
+    """Результат проверки одного или нескольких PDF-файлов."""
+
+    results: list[PdfDocumentResult] = Field(
+        description="Результаты в порядке загруженных файлов."
+    )
+    total: int = Field(description="Количество проверенных документов.")
+    phishing_count: int = Field(description="Количество документов с вердиктом phishing.")
+    safe_count: int = Field(description="Количество документов с вердиктом safe.")
+    elapsed_ms: float = Field(description="Время обработки запроса в миллисекундах.")
+
+
 class HealthResponse(BaseModel):
     """Ответ проверки жизнеспособности сервиса."""
 
@@ -121,6 +144,9 @@ class ServiceLimits(BaseModel):
     max_email_chars: int = Field(description="Максимальный размер текста письма в символах.")
     max_batch_size: int = Field(description="Максимальное количество элементов в пакете.")
     default_top_k: int = Field(description="Количество объяснений по умолчанию.")
+    max_pdf_bytes: int = Field(description="Максимальный размер одного PDF-файла в байтах.")
+    max_pdf_files: int = Field(description="Максимальное количество PDF-файлов в запросе.")
+    max_pdf_pages: int = Field(description="Максимальное количество страниц в одном PDF.")
 
 
 class RequestCounters(BaseModel):
@@ -129,6 +155,8 @@ class RequestCounters(BaseModel):
     requests_total: int = Field(description="Всего HTTP-запросов к сервису.")
     checks_total: int = Field(description="Всего одиночных проверок /check.")
     batch_requests_total: int = Field(description="Всего пакетных проверок /batch.")
+    pdf_requests_total: int = Field(description="Всего проверок PDF /check/pdf.")
+    pdf_documents_total: int = Field(description="Всего распознанных PDF-документов.")
     items_scored_total: int = Field(description="Всего успешно оценённых писем в пакетах.")
     errors_total: int = Field(description="Всего доменных ошибок, возвращённых клиентам.")
 

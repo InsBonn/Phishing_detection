@@ -55,6 +55,9 @@ def test_status_reports_model_metadata(client: TestClient) -> None:
         "max_email_chars": 200_000,
         "max_batch_size": 500,
         "default_top_k": 5,
+        "max_pdf_bytes": 10 * 1024 * 1024,
+        "max_pdf_files": 10,
+        "max_pdf_pages": 20,
     }
     assert body["counters"]["requests_total"] >= 1
     assert body["uptime_seconds"] >= 0.0

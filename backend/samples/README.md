@@ -110,6 +110,21 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest backend/tests -q
 
 Тесты используют реальный артефакт `models/phishing_model.joblib` и реальные строки датасета, а не заглушки.
 
+## 6. PDF-файлы (OCR)
+
+`send_pdf.py` отправляет один или несколько PDF в `/check/pdf`:
+
+```bash
+python backend/samples/send_pdf.py scan1.pdf scan2.pdf
+python backend/samples/send_pdf.py scan.pdf --force-ocr --top-k 3
+```
+
+Текстовый слой PDF используется, если он есть; сканированные страницы
+рендерятся в изображение и распознаются Tesseract. Для локального запуска нужен
+установленный `tesseract` с языковыми пакетами (`eng`, при необходимости `rus`),
+в Docker-образе он уже есть. Ответ по каждому файлу содержит `pages`,
+`text_pages`, `ocr_pages`, `text_chars` и результат классификации.
+
 ## Внешние данные
 
 Если нужны дополнительные письма:
