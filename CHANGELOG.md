@@ -1,5 +1,26 @@
 # CHANGELOG: PhishNet
 
+## `01d003a` · 2026-12-18 08:09:02 (+07:00) · Добавила проверку PDF с OCR и обновила документацию
+
+**Автор:** InsBonn `<2007kko@mail.ru>` · **Объём:** 13 файлов, +1395 / -34
+
+Добавлена загрузка PDF: эндпоинт `POST /check/pdf` принимает несколько файлов,
+берёт текст из текстового слоя, а сканированные страницы рендерит в изображение
+и распознаёт через OCR (Tesseract). Распознанный текст проходит те же 35
+признаков и модель; в ответе есть статистика по страницам и OCR. Для Swagger UI
+поле `files` в OpenAPI помечено как `format: binary`, иначе вместо выбора файлов
+показывался массив строк.
+
+Также обновлены Dockerfile (Tesseract с языками eng и rus и
+`PHISHNET_HOST=0.0.0.0`), зависимости, документация backend и тесты.
+
+**Файлы:** `Dockerfile`, `backend/README.md`, `backend/api.py`, `backend/config.py`,
+`backend/errors.py`, `backend/pdf_parser.py`, `backend/requirements.txt`,
+`backend/samples/README.md`, `backend/samples/send_pdf.py`, `backend/schemas.py`,
+`backend/service.py`, `backend/tests/test_api.py`, `backend/tests/test_pdf.py`.
+
+---
+
 ## `1e42198` · 2026-12-18 07:29:55 (+07:00) · Merge pull request #4 from InsBonn/security-and-front
 
 **Автор:** InsBonn `<2007kko@mail.ru>` · **Коммитер:** GitHub `<noreply@github.com>` · **Объём:** 3 файла, +418
