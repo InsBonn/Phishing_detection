@@ -90,6 +90,12 @@ class Settings:
     ocr_timeout: float = 60.0
     force_pdf_ocr: bool = False
     tesseract_cmd: str | None = None
+    max_file_bytes: int = 10 * 1024 * 1024
+    max_files: int = 10
+    max_image_pixels: int = 25_000_000
+    max_docx_uncompressed_bytes: int = 50 * 1024 * 1024
+    max_csv_rows: int = 500
+    max_qr_payload_chars: int = 4096
 
     def __post_init__(self) -> None:
         if self.max_email_chars <= 0:
@@ -116,6 +122,20 @@ class Settings:
             raise ValueError("Значение ocr_language не должно быть пустым.")
         if self.ocr_timeout <= 0:
             raise ValueError("Значение ocr_timeout должно быть положительным.")
+        if self.max_file_bytes <= 0:
+            raise ValueError("Лимит max_file_bytes должен быть положительным.")
+        if self.max_files <= 0:
+            raise ValueError("Лимит max_files должен быть положительным.")
+        if self.max_image_pixels <= 0:
+            raise ValueError("Лимит max_image_pixels должен быть положительным.")
+        if self.max_docx_uncompressed_bytes <= 0:
+            raise ValueError(
+                "Лимит max_docx_uncompressed_bytes должен быть положительным."
+            )
+        if self.max_csv_rows <= 0:
+            raise ValueError("Лимит max_csv_rows должен быть положительным.")
+        if self.max_qr_payload_chars <= 0:
+            raise ValueError("Лимит max_qr_payload_chars должен быть положительным.")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -134,4 +154,18 @@ class Settings:
             ocr_timeout=_env_float("PHISHNET_OCR_TIMEOUT", 60.0),
             force_pdf_ocr=_env_bool("PHISHNET_PDF_FORCE_OCR", False),
             tesseract_cmd=os.environ.get("PHISHNET_TESSERACT_CMD") or None,
+            max_file_bytes=_env_int(
+                "PHISHNET_MAX_FILE_BYTES", 10 * 1024 * 1024
+            ),
+            max_files=_env_int("PHISHNET_MAX_FILES", 10),
+            max_image_pixels=_env_int(
+                "PHISHNET_MAX_IMAGE_PIXELS", 25_000_000
+            ),
+            max_docx_uncompressed_bytes=_env_int(
+                "PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES", 50 * 1024 * 1024
+            ),
+            max_csv_rows=_env_int("PHISHNET_MAX_CSV_ROWS", 500),
+            max_qr_payload_chars=_env_int(
+                "PHISHNET_MAX_QR_PAYLOAD_CHARS", 4096
+            ),
         )

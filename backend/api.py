@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +17,8 @@ from backend.schemas import (
     BatchResponse,
     CheckRequest,
     CheckResponse,
+    CsvBatchResponse,
+    FileBatchResponse,
     HealthResponse,
     PdfBatchResponse,
     StatusResponse,
@@ -320,6 +322,120 @@ def create_app(
             include_explanation=include_explanation,
             top_k=top_k,
             force_ocr=force_ocr,
+        )
+
+    @app.post(
+        "/check/files",
+        response_model=FileBatchResponse,
+        tags=["predictions"],
+        summary="Проверить один или несколько файлов",
+        description=(
+            "Принимает PDF, DOCX, PNG или JPEG как multipart/form-data (поле "
+            "files, можно несколько файлов). Извлекает текст, страницы, QR-коды "
+            "и классифицирует содержимое моделью."
+        ),
+        responses={
+            413: {"description": "Файл или извлечённый текст превышает лимит."},
+            422: {
+                "description": (
+                    "Формат не поддерживается, файл повреждён или превышено "
+                    "количество файлов."
+                )
+            },
+            503: {"description": "Модель, извлечение файлов или OCR недоступны."},
+        },
+    )
+    def check_files(
+        files: list[UploadFile] = File(
+            ...,
+            description="Файлы для проверки; допускается несколько.",
+        ),
+        include_explanation: bool = Form(
+            True,
+            description="Возвращать вклад признаков в прогноз.",
+        ),
+        top_k: int | None = Form(
+            None,
+            ge=1,
+            le=20,
+            description="Сколько объяснений вернуть; по умолчанию из настроек.",
+        ),
+        service: DetectorService = Depends(_get_service),
+    ) -> FileBatchResponse:
+        """Проверяет загруженные файлы через извлечение текста и модель."""
+        if len(files) > service.settings.max_files:
+            raise errors.TooManyFiles(
+                f"Передано {len(files)} файлов, "
+                f"допустимо не больше {service.settings.max_files}."
+            )
+        limit = service.settings.max_file_bytes
+        documents: list[tuple[str, bytes]] = []
+        for upload in files:
+            data = upload.file.read(limit + 1)
+            filename = (upload.filename or "document")[:200]
+            documents.append((filename, data))
+        return service.check_files(
+            documents,
+            include_explanation=include_explanation,
+            top_k=top_k,
+        )
+
+    @app.post(
+        "/check/csv",
+        response_model=CsvBatchResponse,
+        tags=["predictions"],
+        summary="Проверить CSV-файл",
+        description=(
+            "Принимает CSV как multipart/form-data (поле file). В режиме text "
+            "классифицирует текст строк, в режиме features — готовые векторы "
+            "признаков."
+        ),
+        responses={
+            413: {"description": "CSV-файл или текст строки превышает лимит."},
+            422: {
+                "description": (
+                    "Файл не является корректным CSV, пуст или превышен лимит строк."
+                )
+            },
+            503: {"description": "Модель или извлечение признаков недоступны."},
+        },
+    )
+    def check_csv(
+        file: UploadFile = File(
+            ...,
+            description="CSV-файл для проверки.",
+        ),
+        mode: Literal["text", "features"] = Form(
+            "text",
+            description="Режим разбора: текст писем или готовые признаки.",
+        ),
+        text_column: str | None = Form(
+            None,
+            description="Имя колонки с текстом письма в режиме text.",
+        ),
+        include_explanation: bool = Form(
+            True,
+            description="Возвращать вклад признаков в прогноз.",
+        ),
+        top_k: int | None = Form(
+            None,
+            ge=1,
+            le=20,
+            description="Сколько объяснений вернуть; по умолчанию из настроек.",
+        ),
+        service: DetectorService = Depends(_get_service),
+    ) -> CsvBatchResponse:
+        """Проверяет загруженный CSV-файл."""
+        limit = service.settings.max_file_bytes
+        data = file.file.read(limit + 1)
+        filename = (file.filename or "dataset.csv")[:200]
+        return service.check_csv(
+            filename,
+            data,
+            mode=mode,
+            text_column=text_column,
+            include_explanation=include_explanation,
+            top_k=top_k,
         )
 
     return app

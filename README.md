@@ -29,13 +29,14 @@ Actions проверяет код линтером и сканером уязв�
 | F1 на отложенном тесте | 0.8356 |
 | PR-AUC на отложенном тесте | 0.9177 |
 | Размер артефакта | 338 КБ |
-| API | FastAPI, `/check`, `/batch`, `/check/pdf`, `/health`, `/status` |
+| API | FastAPI, `/check`, `/batch`, `/check/pdf`, `/check/files`, `/check/csv`, `/health`, `/status` |
 | PDF/OCR | pypdfium2 + Tesseract, до 10 файлов за запрос |
+| Извлечение файлов | `backend/extractors/`: PDF, DOCX, PNG/JPEG, CSV |
 | Веб-интерфейс | `frontend/`, запросы к `POST /check` |
 | Объединённый датасет | 47 336 строк, 35 признаков |
 | Контейнер | Docker, `python:3.11-slim`, запуск от non-root |
 | CI | GitHub Actions: `ruff`, `bandit` |
-| Тесты | 69 pytest-тестов |
+| Тесты | 100 pytest-тестов |
 
 ## Содержание
 
@@ -69,6 +70,7 @@ Actions проверяет код линтером и сканером уязв�
 | Объяснение прогноза | готово | `backend/model_store.py` |
 | Тесты | готово | `backend/tests/` |
 | Проверка PDF с OCR | готово | `backend/pdf_parser.py`, `POST /check/pdf` |
+| Проверка файлов и CSV | готово | `backend/extractors/`, `POST /check/files`, `POST /check/csv` |
 | Скрипты ручной проверки | готово | `backend/samples/` |
 | Отдельный CLI-пакет `phishnet` | не реализован | — |
 | Docker-образ сервиса | готово | `Dockerfile` |
@@ -135,7 +137,7 @@ backend/model_store.py — загрузка пакета, predict_proba, окк�
 backend/service.py — лимиты, счётчики, разбор письма, деградированный режим
   │
   ▼
-backend/api.py — FastAPI: /check, /batch, /check/pdf, /health, /status
+backend/api.py — FastAPI: /check, /batch, /check/pdf, /check/files, /check/csv, /health, /status
   ▲
   │ POST /check
 frontend/index.html + frontend/script.js — проверка письма из браузера
@@ -149,6 +151,7 @@ frontend/index.html + frontend/script.js — проверка письма из 
 | `backend/features.py` | Контракт 35 признаков, валидация, извлечение из текста. |
 | `backend/email_parser.py` | Разбор MIME/HTML в обычный текст без исполнения скриптов. |
 | `backend/pdf_parser.py` | PDF в текст: текстовый слой и OCR сканированных страниц. |
+| `backend/extractors/` | Определение формата и ленивые извлекатели файлов/CSV (`base.py`, `dispatch.py`, PDF-адаптер; подключаемые модули DOCX/изображений/CSV описаны в [ТЗ](backend/extractors/README.md)). |
 | `backend/model_store.py` | Загрузка и проверка артефакта, прогноз, объяснение. |
 | `backend/service.py` | Состояние модели, лимиты, счётчики, бизнес-логика. |
 | `backend/api.py` | Маршруты, обработчики ошибок, Swagger/OpenAPI. |
@@ -188,6 +191,14 @@ PDF-режим `POST /check/pdf` принимает несколько файл�
 извлечения признаков и классификации. В ответе, кроме вердикта, есть статистика
 по файлу: число страниц, сколько из них прочитано из текстового слоя и сколько
 распознано OCR.
+
+Для других форматов используется `POST /check/files` (PDF, DOCX, PNG, JPEG):
+формат определяется по сигнатуре, текст, QR-коды и предупреждения извлекаются
+через пакет `backend/extractors`, после чего текст классифицируется моделью.
+`POST /check/csv` проверяет строки CSV в режиме сырого текста (`mode=text`) или
+готовых 35 признаков (`mode=features`). Контракт подключаемых извлекателей
+(`docx.py`, `image.py`, `qr.py`, `csv.py`) описан в
+[`backend/extractors/README.md`](backend/extractors/README.md).
 
 ## Данные и признаки
 
@@ -436,6 +447,12 @@ curl -sS http://127.0.0.1:8000/health
 | `PHISHNET_OCR_TIMEOUT` | `60` | Таймаут OCR на страницу, секунды. |
 | `PHISHNET_PDF_FORCE_OCR` | `false` | Всегда распознавать OCR все страницы. |
 | `PHISHNET_TESSERACT_CMD` | — | Путь к `tesseract.exe`, если его нет в `PATH`. |
+| `PHISHNET_MAX_FILE_BYTES` | `10485760` | Максимум байт на один файл `/check/files` или `/check/csv`. |
+| `PHISHNET_MAX_FILES` | `10` | Максимум файлов в запросе `/check/files`. |
+| `PHISHNET_MAX_IMAGE_PIXELS` | `25000000` | Максимум пикселей изображения PNG/JPEG. |
+| `PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES` | `52428800` | Максимум распакованного размера DOCX. |
+| `PHISHNET_MAX_CSV_ROWS` | `500` | Максимум строк данных CSV. |
+| `PHISHNET_MAX_QR_PAYLOAD_CHARS` | `4096` | Максимум длины содержимого QR-кода. |
 
 ## Веб-интерфейс
 
@@ -612,6 +629,8 @@ python -m pytest backend/tests -q
 | `POST` | `/check` | Проверка одного письма. |
 | `POST` | `/batch` | Проверка пакета писем. |
 | `POST` | `/check/pdf` | Проверка одного или нескольких PDF с OCR. |
+| `POST` | `/check/files` | Проверка файлов PDF, DOCX, PNG, JPEG через извлекатели. |
+| `POST` | `/check/csv` | Проверка строк CSV в режимах `text` или `features`. |
 
 `POST /check` принимает ровно одно из полей:
 
@@ -669,22 +688,44 @@ curl -sS http://127.0.0.1:8000/check/pdf \
 Если текстовому слою нельзя доверять (например, он повреждён или содержит мусор),
 передайте `force_ocr=true`, чтобы распознать OCR все страницы.
 
+### Файлы и CSV: `POST /check/files` и `POST /check/csv`
+
+`POST /check/files` принимает `multipart/form-data` с повторяемым полем `files`
+(PDF, DOCX, PNG, JPEG) и полями формы `include_explanation`, `top_k`. Ответ:
+`results` (элемент содержит `filename`, `format`, `text_chars`, `pages`,
+`text_pages`, `ocr_pages`, `qr_payloads` и `result` формата `/check`), `total`,
+`phishing_count`, `safe_count`, `elapsed_ms`. CSV в этом маршруте отклоняется с
+кодом `unsupported_format` и подсказкой `/check/csv`.
+
+`POST /check/csv` принимает поле `file`, а также поля формы `mode`
+(`text` по умолчанию или `features`), `text_column`, `include_explanation`,
+`top_k`. Ответ расширяет `/batch` полями `warnings`, `mode`, `text_column`;
+ошибка строки указывает её номер `Строка N`. Извлекатели подключаются лениво
+через `backend/extractors`, их контракт и лимиты описаны в
+[`backend/extractors/README.md`](backend/extractors/README.md) и
+[`backend/README.md`](backend/README.md#api).
+
 Основные ошибки:
 
 | Статус | `code` | Причина |
 | --- | --- | --- |
 | 413 | `email_too_large` | Длина `email_text` больше лимита. |
 | 413 | `pdf_too_large` | PDF больше лимита байт или распознанный текст длиннее лимита. |
+| 413 | `file_too_large` | Файл или CSV больше `PHISHNET_MAX_FILE_BYTES` либо извлечённый текст длиннее лимита. |
 | 422 | `validation_error` | Нарушена схема запроса. |
 | 422 | `invalid_features` | Набор признаков не соответствует контракту. |
 | 422 | `invalid_request` | Например, размер пакета больше лимита. |
 | 422 | `invalid_pdf` | Не PDF, повреждён, защищён паролем или слишком много страниц. |
-| 422 | `too_many_files` | В запросе больше PDF-файлов, чем разрешено. |
+| 422 | `too_many_files` | В запросе больше файлов, чем разрешено. |
+| 422 | `unsupported_format` | Формат файла не распознан или не поддерживается. |
+| 422 | `invalid_file` | Файл повреждён, CSV пуст или не содержит обязательных данных. |
+| 422 | `extraction_failed` | Внутренняя ошибка извлечения файла. |
 | 422 | `ocr_failed` | OCR не смог обработать страницу. |
 | 503 | `model_unavailable` | Модель не загружена или несовместима. |
 | 503 | `feature_extraction_unavailable` | Модуль `src.extract_features` недоступен. |
 | 503 | `pdf_unavailable` | Не установлена библиотека `pypdfium2`. |
 | 503 | `ocr_unavailable` | Нет `pytesseract` или бинарника `tesseract`. |
+| 503 | `extractor_unavailable` | Модуль извлекателя или его зависимость недоступны. |
 
 Доменные ошибки возвращаются как `{"detail": "...", "code": "..."}`;
 трассировки стека клиенту не отдаются. Полное описание API —
@@ -731,8 +772,10 @@ python -m pytest backend/tests -q
 - обучение и сохранение загружаемого артефакта;
 - PDF-конвейер: текстовый слой, OCR-фолбэк, лимиты страниц и символов, ошибки
   загрузки и недоступного OCR;
-- HTTP-слой: `/check`, `/batch`, `/check/pdf`, `/health`, `/status`, ошибки
-  413/422/503, деградированный режим без модели.
+- извлечение файлов и CSV: определение формата, лимиты, ошибки извлекателей,
+  режимы `text`/`features`, построчные ошибки CSV и контракт OpenAPI;
+- HTTP-слой: `/check`, `/batch`, `/check/pdf`, `/check/files`, `/check/csv`,
+  `/health`, `/status`, ошибки 413/422/503, деградированный режим без модели.
 
 API-тесты используют реальный артефакт и реальные строки датасета, а не
 заглушки. Сетевые вызовы не выполняются. Если артефакта
@@ -766,6 +809,7 @@ API-тесты используют реальный артефакт и реа�
 │   ├── config.py              # настройки PHISHNET_*
 │   ├── email_parser.py        # MIME/HTML → текст
 │   ├── pdf_parser.py          # PDF → текст (слой или OCR)
+│   ├── extractors/            # определение формата и извлечение PDF/DOCX/изображений/CSV
 │   ├── features.py            # контракт 35 признаков
 │   ├── model_store.py         # загрузка модели, прогноз, объяснение
 │   ├── service.py             # сервисный слой
@@ -820,7 +864,12 @@ API-тесты используют реальный артефакт и реа�
   20 страницами и 10 файлами на запрос. PDFium не потокобезопасен, поэтому
   PDF-запросы обрабатываются последовательно.
 - Действуют лимиты: `PHISHNET_MAX_EMAIL_CHARS` (200 000 символов),
-  `PHISHNET_MAX_BATCH_SIZE` (500), `top_k` в диапазоне 1..20.
+  `PHISHNET_MAX_BATCH_SIZE` (500), `top_k` в диапазоне 1..20, а для
+  `/check/files` и `/check/csv` — `PHISHNET_MAX_FILES` (10),
+  `PHISHNET_MAX_FILE_BYTES` (10 МБ), `PHISHNET_MAX_CSV_ROWS` (500),
+  `PHISHNET_MAX_IMAGE_PIXELS` (25 млн),
+  `PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES` (50 МБ) и
+  `PHISHNET_MAX_QR_PAYLOAD_CHARS` (4096).
 - Аутентификация и CORS намеренно отсутствуют. Сервис рассчитан на запуск за
   доверенным reverse proxy; ограничения на размер HTTP-тела и TLS задаются на
   уровне прокси.
@@ -860,6 +909,7 @@ API-тесты используют реальный артефакт и реа�
 | --- | --- |
 | [`CHANGELOG.md`](CHANGELOG.md) | История изменений проекта по коммитам. |
 | [`backend/README.md`](backend/README.md) | Подробно про backend: контракт, API, ошибки, запуск, тесты. |
+| [`backend/extractors/README.md`](backend/extractors/README.md) | ТЗ на подключаемые извлекатели DOCX, изображений, QR и CSV. |
 | [`models/metrics.md`](models/metrics.md) | Отчёт обучения: сравнение кандидатов и метрики на тесте. |
 | [`models/models.md`](models/models.md) | Краткое описание моделей и принципа их работы. |
 | [`backend/samples/README.md`](backend/samples/README.md) | Ручная проверка через `.eml`, PDF и `/batch`. |

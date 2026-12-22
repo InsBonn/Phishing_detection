@@ -1,11 +1,11 @@
 # PhishNet - backend сервиса обнаружения фишинговых писем
 
-FastAPI-сервис для проверки одного письма, пакета писем или PDF-файлов.
-Принимает готовый вектор из 35 числовых признаков, сырой текст письма (включая
-MIME и HTML) либо один или несколько PDF (текстовый слой или OCR), возвращает
-вердикт, вероятность фишинга, порог и объяснение вклада признаков. Модель
-обучается офлайн, сервис только загружает готовый артефакт и не делает сетевых
-вызовов во время инференса.
+FastAPI-сервис для проверки одного письма, пакета писем, PDF-файлов, других
+документов (DOCX, PNG, JPEG) и CSV. Принимает готовый вектор из 35 числовых
+признаков, сырой текст письма (включая MIME и HTML), PDF (текстовый слой или
+OCR), файлы через извлекатели или CSV; возвращает вердикт, вероятность фишинга,
+порог и объяснение вклада признаков. Модель обучается офлайн, сервис только
+загружает готовый артефакт и не делает сетевых вызовов во время инференса.
 
 ## Что сделано
 
@@ -15,23 +15,30 @@ MIME и HTML) либо один или несколько PDF (текстовы�
   и отчёта.
 - Производственная модель: XGBoost, порог 0.4609, артефакт
   `models/phishing_model.joblib` размером 338 КБ.
-- FastAPI-сервис: `POST /check`, `POST /batch`, `GET /health`, `GET /status`,
-  Swagger `/docs` и OpenAPI `/openapi.json`.
-- Три режима входа: 35 готовых признаков, сырой текст письма в `email_text`
+- FastAPI-сервис: `POST /check`, `POST /batch`, `POST /check/pdf`,
+  `POST /check/files`, `POST /check/csv`, `GET /health`, `GET /status`, Swagger
+  `/docs` и OpenAPI `/openapi.json`.
+- Режимы входа: 35 готовых признаков, сырой текст письма в `email_text`
   (содержимое `.eml`/HTML передаётся строкой) и один или несколько PDF-файлов
   через `POST /check/pdf` в `multipart/form-data`. Для PDF используется
   текстовый слой, а сканированные страницы распознаются OCR (Tesseract);
   распознанный текст проходит тот же конвейер признаков и модели.
+- Проверка произвольных файлов и CSV: `POST /check/files` принимает PDF, DOCX,
+  PNG и JPEG через пакет `backend/extractors` (ленивые извлекатели, QR-коды,
+  OCR-предупреждения), `POST /check/csv` классифицирует строки CSV в режимах
+  `text` и `features`. Подключаемые модули (`docx.py`, `image.py`, `qr.py`,
+  `csv.py`) описаны в [ТЗ `backend/extractors/README.md`](extractors/README.md).
 - Загрузка модели при старте, деградированный режим без артефакта, лимиты
-  размера письма, пакета и PDF, русские тексты ошибок без трассировок.
+  размера письма, пакета, PDF, файлов и CSV, русские тексты ошибок без
+  трассировок.
 - Объяснение прогноза: окклюзия каждого признака относительно тренировочной
   медианы, до `top_k` наиболее значимых вкладов.
 - Интеграция с частью №1: `backend/features.py` использует
   `src/extract_features.extract_features` и проверяет, что экстрактор вернул
   ровно 35 канонических признаков.
-- Тесты: 69 pytest-тестов на контракт признаков, модель, обучение, HTTP-слой
-  и PDF/OCR; API-тесты работают с реальным артефактом и реальными строками
-  датасета.
+- Тесты: 100 pytest-тестов на контракт признаков, модель, обучение, HTTP-слой,
+  PDF/OCR, извлечение файлов и CSV; API-тесты работают с реальным артефактом и
+  реальными строками датасета.
 - Материалы для ручной проверки: `backend/samples/` с `.eml`-письмами,
   отправкой письма и PDF, сквозной проверкой тестовой выборки через `/batch`.
 
@@ -52,7 +59,7 @@ MIME и HTML) либо один или несколько PDF (текстовы�
 | ROC-AUC на тесте | 0.9403 |
 | PR-AUC на тесте | 0.9177 |
 | Размер артефакта | 338 КБ |
-| Тесты | 69 passed |
+| Тесты | 100 (99 passed, 1 skipped) |
 
 Полная таблица сравнения кандидатов - в
 [`models/metrics.md`](../models/metrics.md).
@@ -72,6 +79,11 @@ backend/service.py (DetectorService: состояние модели, лимит
   │                        → backend/features.py: features_from_text
   ├── pdf_files          → backend/pdf_parser.py: текстовый слой или OCR
   │                        → backend/features.py: features_from_text
+  ├── files              → backend/extractors/dispatch.py: detect_format,
+  │                        extract_document (pdf.py, docx.py, image.py)
+  │                        → backend/features.py: features_from_text
+  ├── csv                → backend/extractors/dispatch.py: parse_csv
+  │                        (backend/extractors/csv.py)
   └── ModelBundle.check  → sklearn pipeline + порог + окклюзионное объяснение
 ```
 
@@ -86,14 +98,15 @@ backend/service.py (DetectorService: состояние модели, лимит
 | `backend/features.py` | Замороженный контракт 35 признаков и извлечение из текста. |
 | `backend/email_parser.py` | Разбор MIME/HTML в обычный текст без исполнения скриптов. |
 | `backend/pdf_parser.py` | PDF в текст: текстовый слой и OCR сканированных страниц (Tesseract). |
+| `backend/extractors/` | Контракт и диспетчер извлечения (`base.py`, `dispatch.py`), PDF-адаптер `pdf.py` и подключаемые модули `docx.py`, `image.py`, `qr.py`, `csv.py`; ТЗ - [extractors/README.md](extractors/README.md). |
 | `backend/model_store.py` | Загрузка и проверка пакета модели, `Prediction`. |
 | `backend/ml/train.py` | Офлайн-обучение кандидатов и запись артефактов. |
 | `models/phishing_model.joblib` | Производственный артефакт модели, создаётся обучением. |
 | `models/metrics.md` | Отчёт обучения и итоговые метрики. |
 
 Модуль `backend/ml/*` используется только обучением. HTTP-слой импортирует
-`backend.features`, `backend.email_parser`, `backend.pdf_parser` и
-`backend.model_store` строго по их публичным интерфейсам.
+`backend.features`, `backend.email_parser`, `backend.pdf_parser`,
+`backend.extractors` и `backend.model_store` строго по их публичным интерфейсам.
 
 ### Как работает проверка
 
@@ -125,6 +138,19 @@ backend/service.py (DetectorService: состояние модели, лимит
 `/check` для каждого файла и статистику: `pages`, `text_pages`, `ocr_pages`,
 `text_chars`. Ошибка в одном файле прерывает запрос, а имя файла попадает в
 сообщение об ошибке.
+
+Проверка файлов `POST /check/files` определяет формат по сигнатуре и имени
+(`dispatch.detect_format`), затем лениво вызывает извлекатель через
+`dispatch.extract_document`. PDF идёт через встроенный адаптер `pdf.py` поверх
+`backend/pdf_parser.py`, а DOCX и изображения — через подключаемые модули
+`docx.py` и `image.py`; извлечённые текст, QR-коды и предупреждения попадают в
+ответ, а текст проходит тот же путь признаков и модели. CSV через этот маршрут
+намеренно отклоняется с подсказкой использовать `/check/csv`.
+`POST /check/csv` вызывает `dispatch.parse_csv` (модуль `csv.py`) и
+классифицирует каждую строку в режиме `text` (текст письма из колонки) или
+`features` (готовый вектор из 35 признаков); ошибка строки содержит её номер
+`Строка N`. Контракт подключаемых извлекателей зафиксирован в
+[ТЗ `backend/extractors/README.md`](extractors/README.md).
 
 ## Контракт признаков
 
@@ -245,6 +271,12 @@ Swagger UI доступен по `/docs`, ReDoc - по `/redoc`, схема - п
 | `PHISHNET_OCR_TIMEOUT` | `60` | Таймаут OCR на страницу, секунды. |
 | `PHISHNET_PDF_FORCE_OCR` | `false` | Распознавать OCR все страницы, даже с текстовым слоем. |
 | `PHISHNET_TESSERACT_CMD` | не задано | Путь к бинарнику tesseract, если его нет в `PATH`. |
+| `PHISHNET_MAX_FILE_BYTES` | `10485760` | Максимум байт на один файл `/check/files` или `/check/csv`; больше - HTTP 413. |
+| `PHISHNET_MAX_FILES` | `10` | Максимум файлов в одном запросе `/check/files`; больше - HTTP 422. |
+| `PHISHNET_MAX_IMAGE_PIXELS` | `25000000` | Максимум пикселей изображения PNG/JPEG. |
+| `PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES` | `52428800` | Максимум распакованного размера DOCX. |
+| `PHISHNET_MAX_CSV_ROWS` | `500` | Максимум строк данных CSV; больше - HTTP 422. |
+| `PHISHNET_MAX_QR_PAYLOAD_CHARS` | `4096` | Максимум длины содержимого QR-кода. |
 
 ## API
 
@@ -257,6 +289,8 @@ Swagger UI доступен по `/docs`, ReDoc - по `/redoc`, схема - п
 | `POST` | `/check` | Проверка одного письма. |
 | `POST` | `/batch` | Проверка пакета писем. |
 | `POST` | `/check/pdf` | Проверка одного или нескольких PDF (текстовый слой или OCR). |
+| `POST` | `/check/files` | Проверка файлов PDF, DOCX, PNG, JPEG через извлекатели. |
+| `POST` | `/check/csv` | Проверка строк CSV в режимах `text` или `features`. |
 
 ### `POST /check`: готовые признаки
 
@@ -367,6 +401,59 @@ curl -sS http://127.0.0.1:8000/check/pdf \
 В OpenAPI поле `files` описано как `type: string, format: binary`, поэтому
 Swagger UI показывает выбор файлов, а не поле ввода строки.
 
+### `POST /check/files`
+
+Multipart-загрузка одного или нескольких файлов. Поле `files` можно повторять;
+`include_explanation` и `top_k` передаются как поля формы.
+
+```bash
+curl -sS http://127.0.0.1:8000/check/files \
+  -F "files=@scan.pdf" \
+  -F "files=@scan.png" \
+  -F "include_explanation=true" \
+  -F "top_k=5"
+```
+
+Поддерживаются PDF, DOCX, PNG и JPEG; формат определяется по сигнатуре и имени.
+Текст извлекается через пакет `backend/extractors`: PDF — встроенным адаптером
+`pdf.py` поверх `backend/pdf_parser.py`, DOCX и изображения — подключаемыми
+модулями `docx.py` и `image.py`; для изображений доступны OCR-предупреждения и
+список `qr_payloads`. CSV-файл в этом маршруте возвращает 422
+`unsupported_format` с указанием использовать `/check/csv`.
+
+Ответ `FileBatchResponse`: `results` (по одному элементу на файл в порядке
+загрузки), `total`, `phishing_count`, `safe_count`, `elapsed_ms`. Элемент
+`results` (`FileDocumentResult`): `filename`, `format`, `text_chars`, `pages`,
+`text_pages`, `ocr_pages`, `qr_payloads`, `result` — ответ формата `/check`.
+Ошибка в одном файле прерывает запрос, имя файла входит в сообщение.
+
+Лимиты: до `PHISHNET_MAX_FILES` файлов в запросе, `PHISHNET_MAX_FILE_BYTES` на
+файл, `PHISHNET_MAX_EMAIL_CHARS` символов извлечённого текста, а также
+`PHISHNET_MAX_IMAGE_PIXELS` и `PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES` для
+защиты извлекателей.
+
+### `POST /check/csv`
+
+Multipart-загрузка CSV в поле `file`. Режим задаётся полем формы `mode`:
+`text` (по умолчанию) — классифицируется текст письма из колонки
+`text_column`, `features` — готовые 35 признаков из колонок файла. Также
+принимаются `include_explanation` и `top_k`.
+
+```bash
+curl -sS http://127.0.0.1:8000/check/csv \
+  -F "file=@messages.csv" \
+  -F "mode=text" \
+  -F "text_column=body" \
+  -F "include_explanation=false"
+```
+
+Ответ `CsvBatchResponse` расширяет ответ `/batch`: `results` (по элементу
+`/check` на строку), `total`, `phishing_count`, `safe_count`, `elapsed_ms`, а
+также `warnings`, `mode` и `text_column`. Ошибка в строке прерывает запрос и
+содержит её номер `Строка N`. Лимиты: `PHISHNET_MAX_FILE_BYTES` на файл,
+`PHISHNET_MAX_CSV_ROWS` строк данных (дополнительно ограничено
+`PHISHNET_MAX_BATCH_SIZE`).
+
 ### `GET /health`
 
 ```bash
@@ -392,8 +479,10 @@ curl -sS http://127.0.0.1:8000/status
 метаданных (`model_name`, `model_version`, `threshold`, `feature_count`,
 `trained_at`, `dataset_sha256`, `dataset_rows`, `label_distribution`,
 `sklearn_version`, `python_version`), `uptime_seconds`, `started_at`,
-`limits`, `counters` и `load_error`. При отсутствии модели возвращается 200,
-`ready=false`, а `load_error` содержит причину.
+`limits`, `counters` и `load_error`. Среди счётчиков есть
+`file_requests_total`, `file_documents_total` и `csv_requests_total`. При
+отсутствии модели возвращается 200, `ready=false`, а `load_error` содержит
+причину.
 
 ### Формат ответа `/check`
 
@@ -422,17 +511,22 @@ curl -sS http://127.0.0.1:8000/status
 | --- | --- | --- |
 | 413 | `email_too_large` | Длина `email_text` больше `PHISHNET_MAX_EMAIL_CHARS`. |
 | 413 | `pdf_too_large` | PDF больше `PHISHNET_MAX_PDF_BYTES` или текст длиннее лимита. |
+| 413 | `file_too_large` | Файл `/check/files` или CSV больше `PHISHNET_MAX_FILE_BYTES` либо извлечённый текст длиннее лимита. |
 | 422 | `validation_error` | Нарушена схема запроса, оба/ни один источник данных, `top_k` вне `1..20`. |
-| 422 | `invalid_features` | Набор признаков не соответствует контракту. |
-| 422 | `invalid_request` | Например, размер пакета больше лимита. |
+| 422 | `invalid_features` | Набор признаков (в том числе в строке CSV) не соответствует контракту. |
+| 422 | `invalid_request` | Например, размер пакета или число строк CSV больше лимита. |
 | 422 | `feature_extraction_error` | Экстрактор не смог обработать текст. |
 | 422 | `invalid_pdf` | Не PDF, повреждён, защищён паролем или превышен лимит страниц. |
-| 422 | `too_many_files` | Больше PDF-файлов, чем `PHISHNET_MAX_PDF_FILES`. |
+| 422 | `too_many_files` | Больше файлов, чем `PHISHNET_MAX_FILES` (`/check/files`) или `PHISHNET_MAX_PDF_FILES` (`/check/pdf`). |
+| 422 | `unsupported_format` | Формат файла не распознан или не поддерживается; CSV отправлен в `/check/files`. |
+| 422 | `invalid_file` | Файл повреждён, не соответствует формату, CSV пуст или не содержит обязательных данных. |
+| 422 | `extraction_failed` | Внутренняя ошибка извлечения файла. |
 | 422 | `ocr_failed` | OCR не смог обработать страницу. |
 | 503 | `model_unavailable` | Модель не загружена или несовместима с контрактом. |
 | 503 | `feature_extraction_unavailable` | Модуль `src.extract_features` недоступен. |
 | 503 | `pdf_unavailable` | Не установлена библиотека `pypdfium2`. |
 | 503 | `ocr_unavailable` | Нет `pytesseract` или бинарника `tesseract`. |
+| 503 | `extractor_unavailable` | Модуль извлекателя или его зависимость (Pillow, QR-декодер, OCR) недоступны. |
 
 Доменные ошибки имеют вид `{"detail": "...", "code": "..."}`. Ошибки
 Pydantic возвращают `{"detail": [{"loc": [...], "msg": "...", "type": "..."}],
@@ -481,7 +575,9 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest backend/tests -q
 проверяются маршрут, лимиты и отображение ошибок. Если `pypdfium2` не
 установлен, отдельный тест проверяет, что сервис отвечает 503
 `pdf_unavailable`, а не падает при старте; если установлен, дополнительно
-выполняется сквозной тест с настоящим PDF и текстовым слоем.
+выполняется сквозной тест с настоящим PDF и текстовым слоем. Тесты
+`test_file_formats.py` аналогично подменяют извлекатель документов и парсер CSV,
+поэтому не зависят от установленных Pillow, QR-декодера и модулей коллеги.
 
 ## Материалы для проверки
 
@@ -519,6 +615,12 @@ python backend/samples/evaluate_dataset.py --limit 0 --batch-size 500
   текст ограничен `PHISHNET_MAX_EMAIL_CHARS`. Для OCR нужен Tesseract с
   языковыми пакетами; качество зависит от скана, рукописный текст и таблицы
   распознаются плохо.
+- Файлы `/check/files` и `/check/csv` ограничены `PHISHNET_MAX_FILES` (10),
+  `PHISHNET_MAX_FILE_BYTES` (10 МБ), `PHISHNET_MAX_CSV_ROWS` (500),
+  `PHISHNET_MAX_IMAGE_PIXELS` (25 млн), `PHISHNET_MAX_DOCX_UNCOMPRESSED_BYTES`
+  (50 МБ) и `PHISHNET_MAX_QR_PAYLOAD_CHARS` (4096); извлечённый текст также
+  ограничен `PHISHNET_MAX_EMAIL_CHARS`. Извлекатели работают в памяти и не
+  сохраняют файлы на диск.
 - PDF-файлы не сохраняются на диск: читаются в память, рендеринг страниц и OCR
   выполняются в процессе сервиса. Разбор PDF сериализуется общим локом, потому
   что PDFium не потокобезопасен.
@@ -540,7 +642,8 @@ python backend/samples/evaluate_dataset.py --limit 0 --batch-size 500
 
 - Ветка: `ml-backend`. Основные изменения находятся в `backend/`; для PDF-режима
   дополнительно обновлены `Dockerfile` (установка Tesseract), `backend/requirements.txt`
-  и README с описанием эндпоинта.
+  и README с описанием эндпоинта. Контракт пакета `backend/extractors` описан в
+  [ТЗ `backend/extractors/README.md`](extractors/README.md).
 - Публичные интерфейсы `features.py`, `email_parser.py`, `pdf_parser.py`,
   `model_store.py` заморожены и импортируются напрямую. При слиянии с другими
   срезами нельзя переименовывать `FEATURE_NAMES`, `LABEL_COLUMN`, `ModelBundle`,

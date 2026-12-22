@@ -58,6 +58,12 @@ def test_status_reports_model_metadata(client: TestClient) -> None:
         "max_pdf_bytes": 10 * 1024 * 1024,
         "max_pdf_files": 10,
         "max_pdf_pages": 20,
+        "max_file_bytes": 10 * 1024 * 1024,
+        "max_files": 10,
+        "max_image_pixels": 25_000_000,
+        "max_docx_uncompressed_bytes": 50 * 1024 * 1024,
+        "max_csv_rows": 500,
+        "max_qr_payload_chars": 4096,
     }
     assert body["counters"]["requests_total"] >= 1
     assert body["uptime_seconds"] >= 0.0

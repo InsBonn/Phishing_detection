@@ -130,6 +130,59 @@ class PdfBatchResponse(BaseModel):
     elapsed_ms: float = Field(description="Время обработки запроса в миллисекундах.")
 
 
+class FileDocumentResult(BaseModel):
+    """Результат проверки одного документа произвольного формата."""
+
+    filename: str = Field(description="Имя загруженного файла.")
+    format: str = Field(description="Определённый формат файла.")
+    text_chars: int = Field(description="Длина извлечённого текста в символах.")
+    pages: int | None = Field(
+        default=None,
+        description="Количество страниц документа, если применимо.",
+    )
+    text_pages: int | None = Field(
+        default=None,
+        description="Количество страниц, текст которых взят из текстового слоя.",
+    )
+    ocr_pages: int | None = Field(
+        default=None,
+        description="Количество страниц, распознанных через OCR.",
+    )
+    qr_payloads: list[str] = Field(
+        default_factory=list,
+        description="Содержимое найденных QR-кодов.",
+    )
+    result: CheckResponse = Field(description="Результат классификации извлечённого текста.")
+
+
+class FileBatchResponse(BaseModel):
+    """Результат проверки одного или нескольких файлов."""
+
+    results: list[FileDocumentResult] = Field(
+        description="Результаты в порядке загруженных файлов."
+    )
+    total: int = Field(description="Количество проверенных файлов.")
+    phishing_count: int = Field(description="Количество файлов с вердиктом phishing.")
+    safe_count: int = Field(description="Количество файлов с вердиктом safe.")
+    elapsed_ms: float = Field(description="Время обработки запроса в миллисекундах.")
+
+
+class CsvBatchResponse(BatchResponse):
+    """Результат проверки строк CSV-файла."""
+
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Предупреждения разбора CSV-файла.",
+    )
+    mode: Literal["text", "features"] = Field(
+        description="Режим разбора CSV: текст писем или готовые признаки.",
+    )
+    text_column: str | None = Field(
+        default=None,
+        description="Имя колонки с текстом письма в режиме text.",
+    )
+
+
 class HealthResponse(BaseModel):
     """Ответ проверки жизнеспособности сервиса."""
 
@@ -147,6 +200,14 @@ class ServiceLimits(BaseModel):
     max_pdf_bytes: int = Field(description="Максимальный размер одного PDF-файла в байтах.")
     max_pdf_files: int = Field(description="Максимальное количество PDF-файлов в запросе.")
     max_pdf_pages: int = Field(description="Максимальное количество страниц в одном PDF.")
+    max_file_bytes: int = Field(description="Максимальный размер одного загружаемого файла в байтах.")
+    max_files: int = Field(description="Максимальное количество файлов в одном запросе.")
+    max_image_pixels: int = Field(description="Максимальное количество пикселей изображения.")
+    max_docx_uncompressed_bytes: int = Field(
+        description="Максимальный распакованный размер DOCX-файла в байтах."
+    )
+    max_csv_rows: int = Field(description="Максимальное количество строк данных в CSV.")
+    max_qr_payload_chars: int = Field(description="Максимальная длина содержимого QR-кода в символах.")
 
 
 class RequestCounters(BaseModel):
@@ -157,6 +218,9 @@ class RequestCounters(BaseModel):
     batch_requests_total: int = Field(description="Всего пакетных проверок /batch.")
     pdf_requests_total: int = Field(description="Всего проверок PDF /check/pdf.")
     pdf_documents_total: int = Field(description="Всего распознанных PDF-документов.")
+    file_requests_total: int = Field(description="Всего проверок файлов /check/files.")
+    file_documents_total: int = Field(description="Всего успешно проверенных файлов.")
+    csv_requests_total: int = Field(description="Всего проверок CSV /check/csv.")
     items_scored_total: int = Field(description="Всего успешно оценённых писем в пакетах.")
     errors_total: int = Field(description="Всего доменных ошибок, возвращённых клиентам.")
 

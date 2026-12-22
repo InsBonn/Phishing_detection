@@ -12,6 +12,18 @@ from backend import errors, pdf_parser
 from backend.config import Settings
 from backend.email_parser import EmailTooLarge as ParserEmailTooLarge
 from backend.email_parser import parse_email_text
+from backend.extractors import dispatch
+from backend.extractors.base import (
+    CsvMode,
+    ExtractError,
+    ExtractLimits,
+    ExtractionFailed as CoreExtractionFailed,
+    ExtractionLimitExceeded,
+    ExtractorUnavailable as CoreExtractorUnavailable,
+    FileTooLarge as CoreFileTooLarge,
+    InvalidFile as CoreInvalidFile,
+    UnsupportedFormat as CoreUnsupportedFormat,
+)
 from backend.features import (
     FEATURE_NAMES,
     FeatureError,
@@ -24,7 +36,10 @@ from backend.schemas import (
     BatchResponse,
     CheckRequest,
     CheckResponse,
+    CsvBatchResponse,
     FeatureContributionOut,
+    FileBatchResponse,
+    FileDocumentResult,
     HealthResponse,
     PdfBatchResponse,
     PdfDocumentResult,
@@ -45,6 +60,9 @@ class _Counters:
     batch_requests_total: int = 0
     pdf_requests_total: int = 0
     pdf_documents_total: int = 0
+    file_requests_total: int = 0
+    file_documents_total: int = 0
+    csv_requests_total: int = 0
     items_scored_total: int = 0
     errors_total: int = 0
 
@@ -124,6 +142,9 @@ class DetectorService:
                 batch_requests_total=self._counters.batch_requests_total,
                 pdf_requests_total=self._counters.pdf_requests_total,
                 pdf_documents_total=self._counters.pdf_documents_total,
+                file_requests_total=self._counters.file_requests_total,
+                file_documents_total=self._counters.file_documents_total,
+                csv_requests_total=self._counters.csv_requests_total,
                 items_scored_total=self._counters.items_scored_total,
                 errors_total=self._counters.errors_total,
             )
@@ -159,6 +180,12 @@ class DetectorService:
                 max_pdf_bytes=self._settings.max_pdf_bytes,
                 max_pdf_files=self._settings.max_pdf_files,
                 max_pdf_pages=self._settings.max_pdf_pages,
+                max_file_bytes=self._settings.max_file_bytes,
+                max_files=self._settings.max_files,
+                max_image_pixels=self._settings.max_image_pixels,
+                max_docx_uncompressed_bytes=self._settings.max_docx_uncompressed_bytes,
+                max_csv_rows=self._settings.max_csv_rows,
+                max_qr_payload_chars=self._settings.max_qr_payload_chars,
             ),
             counters=counters,
             load_error=self._load_error,
@@ -359,6 +386,255 @@ class DetectorService:
             text_chars=len(extracted.text),
             result=self._to_response(bundle, prediction, warnings),
         )
+
+    def check_files(
+        self,
+        documents: Sequence[tuple[str, bytes]],
+        *,
+        include_explanation: bool = True,
+        top_k: int | None = None,
+    ) -> FileBatchResponse:
+        """Извлекает текст из файлов и классифицирует его моделью."""
+        started = time.perf_counter()
+        with self._lock:
+            self._counters.file_requests_total += 1
+        try:
+            if not documents:
+                raise errors.InvalidRequest("Нужно передать хотя бы один файл.")
+            if len(documents) > self._settings.max_files:
+                raise errors.TooManyFiles(
+                    f"Передано {len(documents)} файлов, "
+                    f"допустимо не больше {self._settings.max_files}."
+                )
+            resolved_top_k = self._resolve_top_k(top_k)
+            bundle = self._require_bundle()
+            results: list[FileDocumentResult] = []
+            for filename, data in documents:
+                results.append(
+                    self._score_file(
+                        bundle,
+                        filename,
+                        data,
+                        include_explanation=include_explanation,
+                        top_k=resolved_top_k,
+                    )
+                )
+                with self._lock:
+                    self._counters.items_scored_total += 1
+                    self._counters.file_documents_total += 1
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            phishing_count = sum(1 for item in results if item.result.is_phishing)
+            return FileBatchResponse(
+                results=results,
+                total=len(results),
+                phishing_count=phishing_count,
+                safe_count=len(results) - phishing_count,
+                elapsed_ms=elapsed_ms,
+            )
+        except errors.DomainError:
+            self._increment_errors()
+            raise
+
+    def _score_file(
+        self,
+        bundle: ModelBundle,
+        filename: str,
+        data: bytes,
+        *,
+        include_explanation: bool,
+        top_k: int,
+    ) -> FileDocumentResult:
+        """Извлекает текст из одного файла и возвращает результат классификации."""
+        if len(data) > self._settings.max_file_bytes:
+            raise errors.FileTooLarge(
+                f"Файл {filename} размером {len(data)} байт превышает лимит "
+                f"{self._settings.max_file_bytes}."
+            )
+        detected_format = dispatch.detect_format(data, filename)
+        if detected_format is None:
+            raise errors.UnsupportedFormat(
+                f"Формат файла {filename} не поддерживается или не распознан."
+            )
+        if detected_format == "csv":
+            raise errors.UnsupportedFormat(
+                f"CSV-файл {filename} проверяется через /check/csv."
+            )
+        try:
+            extracted = dispatch.extract_document(
+                data,
+                detected_format,
+                limits=self._extract_limits(),
+            )
+        except ExtractError as exc:
+            raise self._map_extract_error(exc, filename) from exc
+        if len(extracted.text) > self._settings.max_email_chars:
+            raise errors.FileTooLarge(
+                f"Файл {filename}: извлечённый текст размером "
+                f"{len(extracted.text)} символов превышает лимит "
+                f"{self._settings.max_email_chars}."
+            )
+        warnings = list(extracted.warnings)
+        if not extracted.text.strip() and not any(
+            "пуст" in warning.lower() for warning in warnings
+        ):
+            warnings.append("После извлечения текста он оказался пустым.")
+        try:
+            features = features_from_text(extracted.text)
+        except CoreFeatureExtractionUnavailable as exc:
+            raise errors.FeatureExtractionUnavailable(
+                f"Извлечение признаков недоступно: {exc}"
+            ) from exc
+        except FeatureError as exc:
+            raise errors.FeatureExtractionError(
+                f"Не удалось извлечь признаки: {exc}"
+            ) from exc
+        prediction = self._predict(
+            bundle,
+            features,
+            include_explanation=include_explanation,
+            top_k=top_k,
+        )
+        return FileDocumentResult(
+            filename=filename,
+            format=extracted.format or detected_format,
+            text_chars=len(extracted.text),
+            pages=extracted.pages,
+            text_pages=extracted.text_pages,
+            ocr_pages=extracted.ocr_pages,
+            qr_payloads=list(extracted.qr_payloads),
+            result=self._to_response(bundle, prediction, warnings),
+        )
+
+    def check_csv(
+        self,
+        filename: str,
+        data: bytes,
+        *,
+        mode: CsvMode,
+        text_column: str | None = None,
+        include_explanation: bool = True,
+        top_k: int | None = None,
+    ) -> CsvBatchResponse:
+        """Разбирает CSV и классифицирует каждую строку данных."""
+        started = time.perf_counter()
+        with self._lock:
+            self._counters.csv_requests_total += 1
+        try:
+            if len(data) > self._settings.max_file_bytes:
+                raise errors.FileTooLarge(
+                    f"CSV-файл {filename} размером {len(data)} байт превышает лимит "
+                    f"{self._settings.max_file_bytes}."
+                )
+            try:
+                parsed = dispatch.parse_csv(
+                    data,
+                    limits=self._extract_limits(),
+                    mode=mode,
+                    text_column=text_column,
+                )
+            except ExtractError as exc:
+                raise self._map_extract_error(exc, filename, csv=True) from exc
+            if not parsed.records:
+                raise errors.InvalidFile(
+                    f"CSV-файл {filename}: файл не содержит строк с данными."
+                )
+            max_rows = min(self._settings.max_csv_rows, self._settings.max_batch_size)
+            if len(parsed.records) > max_rows:
+                raise errors.InvalidRequest(
+                    f"CSV-файл {filename}: количество строк {len(parsed.records)} "
+                    f"превышает лимит {max_rows}."
+                )
+            resolved_top_k = self._resolve_top_k(top_k)
+            bundle = self._require_bundle()
+            results: list[CheckResponse] = []
+            for record in parsed.records:
+                try:
+                    if mode == "text":
+                        if record.email_text is None:
+                            raise errors.InvalidFile("отсутствует текст письма.")
+                        request = CheckRequest(
+                            email_text=record.email_text,
+                            include_explanation=include_explanation,
+                            top_k=resolved_top_k,
+                        )
+                    else:
+                        if record.features is None:
+                            raise errors.InvalidFile("отсутствуют признаки.")
+                        request = CheckRequest(
+                            features=record.features,
+                            include_explanation=include_explanation,
+                            top_k=resolved_top_k,
+                        )
+                    features, warnings = self._resolve_features(request)
+                    prediction = self._predict(
+                        bundle,
+                        features,
+                        include_explanation=include_explanation,
+                        top_k=resolved_top_k,
+                    )
+                    results.append(
+                        self._to_response(bundle, prediction, warnings)
+                    )
+                except errors.DomainError as exc:
+                    raise type(exc)(
+                        f"Строка {record.row_number}: {exc.message}"
+                    ) from exc
+                with self._lock:
+                    self._counters.items_scored_total += 1
+            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            phishing_count = sum(1 for item in results if item.is_phishing)
+            return CsvBatchResponse(
+                results=results,
+                total=len(results),
+                phishing_count=phishing_count,
+                safe_count=len(results) - phishing_count,
+                elapsed_ms=elapsed_ms,
+                warnings=list(parsed.warnings),
+                mode=parsed.mode,
+                text_column=parsed.text_column,
+            )
+        except errors.DomainError:
+            self._increment_errors()
+            raise
+
+    def _extract_limits(self) -> ExtractLimits:
+        """Собирает лимиты извлечения файлов из настроек сервиса."""
+        return ExtractLimits(
+            max_bytes=self._settings.max_file_bytes,
+            max_chars=self._settings.max_email_chars,
+            max_image_pixels=self._settings.max_image_pixels,
+            max_docx_uncompressed_bytes=self._settings.max_docx_uncompressed_bytes,
+            max_csv_rows=self._settings.max_csv_rows,
+            max_qr_payload_chars=self._settings.max_qr_payload_chars,
+            max_pdf_pages=self._settings.max_pdf_pages,
+            pdf_ocr_dpi=self._settings.pdf_ocr_dpi,
+            ocr_language=self._settings.ocr_language,
+            ocr_timeout=self._settings.ocr_timeout,
+            tesseract_cmd=self._settings.tesseract_cmd,
+        )
+
+    @staticmethod
+    def _map_extract_error(
+        exc: ExtractError,
+        filename: str,
+        *,
+        csv: bool = False,
+    ) -> errors.DomainError:
+        """Преобразует ошибку извлечения файла в доменную ошибку API."""
+        prefix = f"CSV-файл {filename}: " if csv else f"Файл {filename}: "
+        detail = str(exc).strip() or "не удалось обработать файл."
+        message = f"{prefix}{detail}"
+        if isinstance(exc, CoreUnsupportedFormat):
+            return errors.UnsupportedFormat(message)
+        if isinstance(exc, CoreFileTooLarge):
+            return errors.FileTooLarge(message)
+        if isinstance(exc, (ExtractionLimitExceeded, CoreInvalidFile)):
+            return errors.InvalidFile(message)
+        if isinstance(exc, CoreExtractorUnavailable):
+            return errors.ExtractorUnavailable(message)
+        if isinstance(exc, CoreExtractionFailed):
+            return errors.ExtractionFailed(message)
+        return errors.ExtractionFailed(message)
 
     def _resolve_top_k(self, top_k: int | None) -> int:
         """Берёт top_k из запроса или значение по умолчанию из настроек."""

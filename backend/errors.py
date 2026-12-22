@@ -96,3 +96,45 @@ class OcrFailed(DomainError):
 
     status_code = 422
     code = "ocr_failed"
+
+
+class UnsupportedFormat(DomainError):
+    """Формат файла не поддерживается сервисом."""
+
+    status_code = 422
+    code = "unsupported_format"
+
+
+class InvalidFile(DomainError):
+    """Файл повреждён или не соответствует заявленному формату."""
+
+    status_code = 422
+    code = "invalid_file"
+
+
+class FileTooLarge(DomainError):
+    """Файл или извлечённый из него текст превышает лимит."""
+
+    status_code = 413
+    code = "file_too_large"
+
+
+class ExtractionFailed(DomainError):
+    """Не удалось извлечь данные из файла."""
+
+    status_code = 422
+    code = "extraction_failed"
+
+
+class ExtractorUnavailable(DomainError):
+    """Извлекатель файла или его зависимость недоступны на сервере."""
+
+    status_code = 503
+    code = "extractor_unavailable"
+
+
+class TooManyFiles(DomainError):
+    """В запросе больше файлов, чем разрешено."""
+
+    status_code = 422
+    code = "too_many_files"
