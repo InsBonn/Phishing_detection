@@ -5,6 +5,8 @@ import re
 import zipfile
 import zlib
 import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as SafeET
+from defusedxml.common import DefusedXmlException
 
 from backend.extractors.base import (
     ExtractLimits,
@@ -138,7 +140,7 @@ def extract(
                         "Распакованный DOCX превышает лимит."
                     )
 
-                return ET.fromstring(content)
+                return SafeET.fromstring(content, forbid_dtd=True)
 
             links = {}
 
@@ -178,6 +180,7 @@ def extract(
     except (
         zipfile.BadZipFile,
         ET.ParseError,
+        DefusedXmlException,
         OSError,
         ValueError,
         RuntimeError,

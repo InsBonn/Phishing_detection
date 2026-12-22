@@ -1,5 +1,17 @@
 # CHANGELOG: PhishNet
 
+## Unreleased · Исправление безопасности XML-парсера DOCX
+
+**Автор:** boogiselle
+
+- Устранено замечание Bandit B314.
+- Добавлена зависимость defusedxml==0.7.1.
+- Запрещена обработка DTD и XML-сущностей.
+- Добавлен тест безопасности XML-парсера.
+- Обновлена документация.
+
+---
+
 ## Unreleased · Добавлена поддержка DOCX, PNG, JPEG, QR и CSV
 
 **Автор:** boogiselle
@@ -22,6 +34,7 @@
 `README.md`, `backend/README.md`, `backend/samples/README.md`.
 
 ---
+
 ## `01d003a` · 2026-12-18 08:09:02 (+07:00) · Добавила проверку PDF с OCR и обновила документацию
 
 **Автор:** InsBonn `<2007kko@mail.ru>` · **Объём:** 13 файлов, +1395 / -34

@@ -218,3 +218,15 @@ def test_empty_document(limits):
 
     assert result.text == ""
     assert result.warnings
+
+def test_forbidden_dtd(limits):
+    document = '<!DOCTYPE w:document>' + make_document(
+        "<w:p><w:r><w:t>Текст</w:t></w:r></w:p>"
+    )
+
+    data = make_docx({
+        "word/document.xml": document
+    })
+
+    with pytest.raises(InvalidFile):
+        extract(data, limits=limits)
