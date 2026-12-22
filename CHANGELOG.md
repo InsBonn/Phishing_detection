@@ -1,5 +1,27 @@
 # CHANGELOG: PhishNet
 
+## Unreleased · Добавлена поддержка DOCX, PNG, JPEG, QR и CSV
+
+**Автор:** boogiselle
+
+Реализованы извлекатели содержимого DOCX, PNG, JPEG и CSV.
+Добавлено распознавание QR-кодов, извлечение гиперссылок,
+поддержка кодировок UTF-8 BOM и CP1251, автоматическое определение
+текстовой колонки CSV и валидация 35 числовых признаков.
+
+Добавлены проверки ограничений размера файлов, изображений,
+распакованных документов и извлечённого содержимого.
+
+Подготовлены тестовые файлы, модульные тесты извлекателей
+и обновлена документация проекта.
+
+**Файлы:** `backend/extractors/docx.py`,
+`backend/extractors/image.py`, `backend/extractors/qr.py`,
+`backend/extractors/csv.py`, `backend/requirements.txt`,
+`backend/tests/test_extractors_*.py`, `data/formats/`,
+`README.md`, `backend/README.md`, `backend/samples/README.md`.
+
+---
 ## `01d003a` · 2026-12-18 08:09:02 (+07:00) · Добавила проверку PDF с OCR и обновила документацию
 
 **Автор:** InsBonn `<2007kko@mail.ru>` · **Объём:** 13 файлов, +1395 / -34

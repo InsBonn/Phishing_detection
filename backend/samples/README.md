@@ -125,6 +125,46 @@ python backend/samples/send_pdf.py scan.pdf --force-ocr --top-k 3
 в Docker-образе он уже есть. Ответ по каждому файлу содержит `pages`,
 `text_pages`, `ocr_pages`, `text_chars` и результат классификации.
 
+## 7. Проверка DOCX, изображений и CSV
+
+Тестовые файлы находятся в каталоге `data/formats/`.
+
+| Файл | Назначение |
+| --- | --- |
+| `sample.docx` | Текст, таблица, колонтитулы и гиперссылка. |
+| `sample.png` | Изображение с текстом и QR-кодом. |
+| `sample.jpg` | Изображение с текстом без QR-кода. |
+| `sample_text.csv` | CSV с текстами писем в UTF-8 BOM. |
+| `sample_cp1251.csv` | CSV с русским текстом в CP1251. |
+| `sample_features.csv` | CSV с 35 признаками и дополнительной колонкой Email Type. |
+
+Проверка DOCX:
+
+```bash
+curl -X POST http://127.0.0.1:8000/check/files -F "files=@data/formats/sample.docx"
+```
+
+Проверка изображений:
+
+```bash
+curl -X POST http://127.0.0.1:8000/check/files -F "files=@data/formats/sample.png" -F "files=@data/formats/sample.jpg"
+```
+
+Проверка CSV в режиме текста:
+
+```bash
+curl -X POST http://127.0.0.1:8000/check/csv -F "file=@data/formats/sample_text.csv" -F "mode=text"
+```
+
+Проверка CSV в режиме готовых признаков:
+
+```bash
+curl -X POST http://127.0.0.1:8000/check/csv -F "file=@data/formats/sample_features.csv" -F "mode=features"
+```
+
+Для распознавания текста изображений необходим Tesseract.
+В Windows PowerShell вместо `curl` следует использовать `curl.exe`.
+
 ## Внешние данные
 
 Если нужны дополнительные письма:
