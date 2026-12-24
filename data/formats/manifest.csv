@@ -1,0 +1,7 @@
+filename,format,description,expected_rows,expected_qr
+sample.docx,docx,Paragraphs table headers footers and hyperlink,,
+sample.png,png,Image with text and QR code,,https://example.org/verify
+sample.jpg,jpg,Image with text without QR code,,
+sample_text.csv,csv,UTF-8 BOM text dataset,3,
+sample_cp1251.csv,csv,CP1251 Russian text dataset,2,
+sample_features.csv,csv,Dataset with 35 features and label,2,
