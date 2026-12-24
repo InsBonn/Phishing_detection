@@ -1,6 +1,6 @@
 # CHANGELOG: PhishNet
 
-## Unreleased · Исправление безопасности XML-парсера DOCX
+## `d286309` · 01:37:34 2026-12-23 (+07:00) · Исправление безопасности XML-парсера DOCX
 
 **Автор:** boogiselle
 
@@ -12,7 +12,7 @@
 
 ---
 
-## Unreleased · Добавлена поддержка DOCX, PNG, JPEG, QR и CSV
+## `5b398c8` · 01:13:24 2026-12-23 (+07:00) · Добавлена поддержка DOCX, PNG, JPEG, QR и CSV
 
 **Автор:** boogiselle
 
